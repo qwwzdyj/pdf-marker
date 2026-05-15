@@ -300,6 +300,29 @@
       font-size: 12px;
     }
 
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      z-index: 20;
+      max-width: min(560px, calc(100vw - 24px));
+      transform: translateX(-50%);
+      padding: 10px 12px;
+      border: 1px solid #b7d3f1;
+      border-radius: 8px;
+      background: #eef6ff;
+      color: #143b63;
+      box-shadow: 0 10px 26px rgba(26, 38, 52, 0.16);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .toast.error {
+      border-color: #f0b8b3;
+      background: #fff1f0;
+      color: #8a1f18;
+    }
+
     @media (max-width: 920px) {
       .topbar {
         align-items: flex-start;
@@ -557,12 +580,12 @@
       </aside>
     </main>
   </div>
+  <div id="toast" class="toast hidden"></div>
 
   <script type="module">
-    import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs";
-    import { PDFDocument, rgb } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm";
-
-    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs";
+    let pdfjsLib;
+    let PDFDocument;
+    let rgb;
 
     const els = {
       pdfInput: document.getElementById("pdfInput"),
@@ -593,6 +616,7 @@
       pdfCanvas: document.getElementById("pdfCanvas"),
       drawCanvas: document.getElementById("drawCanvas"),
       markList: document.getElementById("markList"),
+      toast: document.getElementById("toast"),
     };
 
     const state = {
@@ -610,6 +634,50 @@
       pageSize: null,
       dpr: Math.max(1, window.devicePixelRatio || 1),
       resizeTimer: null,
+      librariesReady: false,
+      toastTimer: null,
+    };
+
+    const showMessage = (message, type = "info") => {
+      window.clearTimeout(state.toastTimer);
+      els.toast.textContent = message;
+      els.toast.classList.toggle("error", type === "error");
+      els.toast.classList.remove("hidden");
+      state.toastTimer = window.setTimeout(() => {
+        els.toast.classList.add("hidden");
+      }, type === "error" ? 9000 : 4200);
+    };
+
+    const loadLibraries = async () => {
+      if (state.librariesReady) return;
+      const sources = [
+        {
+          pdfjs: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs",
+          worker: "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs",
+          pdflib: "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm",
+        },
+        {
+          pdfjs: "https://unpkg.com/pdfjs-dist@4.10.38/build/pdf.mjs",
+          worker: "https://unpkg.com/pdfjs-dist@4.10.38/build/pdf.worker.mjs",
+          pdflib: "https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.esm.js",
+        },
+      ];
+
+      let lastError;
+      for (const source of sources) {
+        try {
+          pdfjsLib = await import(source.pdfjs);
+          const pdfLib = await import(source.pdflib);
+          PDFDocument = pdfLib.PDFDocument;
+          rgb = pdfLib.rgb;
+          pdfjsLib.GlobalWorkerOptions.workerSrc = source.worker;
+          state.librariesReady = true;
+          return;
+        } catch (err) {
+          lastError = err;
+        }
+      }
+      throw new Error(`PDF 组件加载失败，请换 Safari/Chrome 或换一个网络后刷新。${lastError?.message || ""}`);
     };
 
     const setEnabled = (enabled) => {
@@ -845,16 +913,28 @@
 
     const loadPdf = async (file) => {
       if (!file) return;
-      const bytes = await file.arrayBuffer();
-      state.originalBytes = bytes.slice(0);
-      state.pdfDoc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
-      state.fileName = file.name.replace(/\.pdf$/i, "");
-      state.page = 1;
-      state.pageTotal = state.pdfDoc.numPages;
-      state.scaleMode = "fit-page";
-      state.marks = [];
-      els.fileName.textContent = file.name;
-      await renderPage();
+      try {
+        showMessage("正在导入 PDF...");
+        await loadLibraries();
+        const bytes = await file.arrayBuffer();
+        if (!bytes.byteLength) {
+          throw new Error("文件是空的，可能还没从 iCloud/微信下载完成。");
+        }
+        state.originalBytes = bytes.slice(0);
+        state.pdfDoc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+        state.fileName = (file.name || "document").replace(/\.pdf$/i, "");
+        state.page = 1;
+        state.pageTotal = state.pdfDoc.numPages;
+        state.scaleMode = "fit-page";
+        state.marks = [];
+        els.fileName.textContent = file.name || "已导入 PDF";
+        await renderPage();
+        showMessage(`已导入：${file.name || "PDF"}`);
+      } catch (err) {
+        console.error(err);
+        els.fileName.textContent = "导入失败";
+        showMessage(err?.message || "导入失败，请确认选择的是 PDF 文件。", "error");
+      }
     };
 
     const addMarkFromPointer = (event, final = false) => {
@@ -923,6 +1003,7 @@
       els.exportPdfBtn.textContent = "导出中...";
 
       try {
+        await loadLibraries();
         const pdfDoc = await PDFDocument.load(state.originalBytes.slice(0));
         const pages = pdfDoc.getPages();
         for (const mark of state.marks) {
