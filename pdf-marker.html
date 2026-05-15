@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PDF 重点标注</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f6f8;
+      --panel: #ffffff;
+      --ink: #17202a;
+      --muted: #64707d;
+      --line: #d9dee5;
+      --accent: #1c6bba;
+      --accent-ink: #ffffff;
+      --danger: #b3261e;
+      --shadow: 0 14px 36px rgba(26, 38, 52, 0.12);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      overflow: hidden;
+    }
+
+    button,
+    input,
+    select {
+      font: inherit;
+    }
+
+    .app {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100vh;
+      height: 100dvh;
+      min-height: 0;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(10px);
+      overflow-x: auto;
+      overscroll-behavior-x: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 152px;
+      margin-right: 4px;
+    }
+
+    .brand strong {
+      font-size: 15px;
+      line-height: 1.2;
+    }
+
+    .brand span,
+    .status {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.2;
+    }
+
+    .group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel);
+    }
+
+    .spacer {
+      flex: 1;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .file-button,
+    button {
+      min-height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+      color: var(--ink);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+
+    .file-button input,
+    .hidden {
+      display: none;
+    }
+
+    button.icon {
+      width: 34px;
+      padding: 0;
+      font-weight: 700;
+    }
+
+    button.primary {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    button.danger {
+      color: var(--danger);
+    }
+
+    button.active {
+      border-color: var(--accent);
+      background: #e8f2ff;
+      color: #0f528f;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+    }
+
+    select,
+    input[type="number"] {
+      min-height: 34px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+      color: var(--ink);
+      padding: 0 8px;
+    }
+
+    input[type="color"] {
+      width: 34px;
+      height: 34px;
+      padding: 2px;
+      border: 1px solid var(--line);
+      border-radius: 7px;
+      background: #fff;
+      cursor: pointer;
+    }
+
+    .page-input {
+      width: 68px;
+      text-align: center;
+    }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 280px;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .workspace.notes-hidden {
+      grid-template-columns: 1fr;
+    }
+
+    .workspace.notes-hidden .side {
+      display: none;
+    }
+
+    .viewer {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      overflow: auto;
+      padding: 24px;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .page-shell {
+      position: relative;
+      width: fit-content;
+      margin: 0 auto 24px;
+      border-radius: 4px;
+      background: #fff;
+      box-shadow: var(--shadow);
+    }
+
+    .page-shell canvas {
+      display: block;
+    }
+
+    #drawCanvas {
+      position: absolute;
+      inset: 0;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .empty {
+      max-width: 560px;
+      margin: 12vh auto;
+      padding: 30px;
+      border: 1px dashed #b8c2ce;
+      border-radius: 8px;
+      background: #fff;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .empty h1 {
+      margin: 0 0 10px;
+      color: var(--ink);
+      font-size: 24px;
+      letter-spacing: 0;
+    }
+
+    .empty p {
+      margin: 0 0 20px;
+      line-height: 1.6;
+    }
+
+    .side {
+      min-width: 0;
+      border-left: 1px solid var(--line);
+      background: var(--panel);
+      overflow: auto;
+      padding: 16px;
+    }
+
+    .side h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+    }
+
+    .hint {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .mark-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .mark-item {
+      display: grid;
+      grid-template-columns: 18px 1fr auto;
+      gap: 8px;
+      align-items: center;
+      padding: 9px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfcfd;
+      font-size: 13px;
+    }
+
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border: 1px solid rgba(0, 0, 0, 0.18);
+      border-radius: 4px;
+    }
+
+    .mark-item small {
+      display: block;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .mini {
+      min-height: 28px;
+      padding: 0 8px;
+      font-size: 12px;
+    }
+
+    @media (max-width: 920px) {
+      .topbar {
+        align-items: flex-start;
+        flex-wrap: wrap;
+      }
+
+      .brand {
+        width: 100%;
+      }
+
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+
+      .side {
+        border-left: 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .viewer {
+        padding: 12px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      body {
+        font-size: 14px;
+      }
+
+      .topbar {
+        position: relative;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 8px;
+        max-height: 42dvh;
+        padding: 8px;
+        overflow-y: auto;
+      }
+
+      .brand {
+        width: auto;
+        min-width: 0;
+      }
+
+      .brand strong {
+        font-size: 14px;
+      }
+
+      .brand span {
+        max-width: 58vw;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .group {
+        gap: 5px;
+        min-width: 0;
+        padding: 3px;
+        overflow-x: auto;
+        grid-column: auto;
+      }
+
+      .topbar .group:nth-of-type(2) {
+        grid-column: 1;
+        grid-row: 2;
+      }
+
+      .topbar .group:nth-of-type(3) {
+        grid-column: 1 / -1;
+        grid-row: 3;
+      }
+
+      .topbar .group:nth-of-type(4) {
+        grid-column: 2;
+        grid-row: 2;
+        justify-self: end;
+      }
+
+      .file-button,
+      button,
+      select,
+      input[type="number"] {
+        min-height: 36px;
+        border-radius: 8px;
+      }
+
+      .file-button,
+      button {
+        padding: 0 9px;
+      }
+
+      button.icon {
+        width: 36px;
+      }
+
+      input[type="color"] {
+        width: 36px;
+        height: 36px;
+      }
+
+      .page-input {
+        width: 58px;
+      }
+
+      .spacer {
+        display: none;
+      }
+
+      .actions {
+        display: flex;
+        grid-column: 1 / -1;
+        grid-row: 4;
+        gap: 6px;
+        min-width: 0;
+        overflow-x: auto;
+        padding-bottom: 1px;
+        -webkit-overflow-scrolling: touch;
+      }
+
+      .topbar > .file-button {
+        justify-self: end;
+      }
+
+      .actions > button,
+      .actions > .file-button {
+        flex: 0 0 auto;
+      }
+
+      .topbar > button,
+      .topbar > label.file-button:not(:first-of-type) {
+        min-width: 0;
+      }
+
+      .workspace {
+        grid-template-columns: 1fr;
+      }
+
+      .workspace:not(.notes-open) .side {
+        display: none;
+      }
+
+      .workspace.notes-open .side {
+        position: absolute;
+        inset: auto 0 0 0;
+        z-index: 4;
+        display: block;
+        max-height: 42dvh;
+        border-top: 1px solid var(--line);
+        border-left: 0;
+        box-shadow: 0 -12px 28px rgba(26, 38, 52, 0.16);
+      }
+
+      .viewer {
+        padding: 8px;
+      }
+
+      .page-shell {
+        margin-bottom: 12px;
+      }
+
+      .empty {
+        margin: 6vh auto;
+        padding: 22px 16px;
+      }
+
+      .empty h1 {
+        font-size: 20px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <strong>PDF 重点标注</strong>
+        <span id="fileName">未载入文件</span>
+      </div>
+
+      <label class="file-button" title="上传 PDF">
+        上传 PDF
+        <input id="pdfInput" type="file" accept="application/pdf,.pdf">
+      </label>
+
+      <div class="group">
+        <button id="prevPage" class="icon" title="上一页" disabled>‹</button>
+        <input id="pageInput" class="page-input" type="number" min="1" value="1" disabled>
+        <span class="status" id="pageCount">/ 0</span>
+        <button id="nextPage" class="icon" title="下一页" disabled>›</button>
+      </div>
+
+      <div class="group">
+        <button id="underlineTool" class="active" title="下划线">下划线</button>
+        <button id="highlightTool" title="高亮">高亮</button>
+        <input id="colorInput" type="color" value="#e22b2b" title="标注颜色">
+        <select id="widthInput" title="线宽">
+          <option value="2">细</option>
+          <option value="4" selected>中</option>
+          <option value="8">粗</option>
+          <option value="14">高亮粗</option>
+        </select>
+      </div>
+
+      <div class="group">
+        <button id="zoomOut" class="icon" title="缩小" disabled>−</button>
+        <select id="zoomSelect" title="缩放" disabled>
+          <option value="fit-page" selected>整页</option>
+          <option value="fit-width">适宽</option>
+          <option value="0.9">90%</option>
+          <option value="1.15">115%</option>
+          <option value="1.4">140%</option>
+          <option value="1.8">180%</option>
+          <option value="2.2">220%</option>
+        </select>
+        <button id="zoomIn" class="icon" title="放大" disabled>+</button>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="actions">
+        <button id="undoBtn" title="撤销当前页最后一笔" disabled>撤销</button>
+        <button id="clearPageBtn" class="danger" title="清空当前页标注" disabled>清页</button>
+        <button id="toggleSideBtn" title="显示或隐藏右侧标注列表">侧栏</button>
+        <button id="exportJsonBtn" title="保存标注工程" disabled>存工程</button>
+        <label class="file-button" title="载入之前保存的标注工程">
+          载工程
+          <input id="jsonInput" type="file" accept="application/json,.json">
+        </label>
+        <button id="exportPdfBtn" class="primary" title="导出带标注的 PDF" disabled>导出 PDF</button>
+      </div>
+    </header>
+
+    <main id="workspace" class="workspace">
+      <section id="viewer" class="viewer">
+        <div id="emptyState" class="empty">
+          <h1>上传 PDF 后直接画重点</h1>
+          <p>拖拽一条线即可标注。导出的 PDF 会把下划线和高亮画进文件，适合直接发给助理。</p>
+          <label class="file-button">
+            选择 PDF
+            <input id="emptyPdfInput" type="file" accept="application/pdf,.pdf">
+          </label>
+        </div>
+        <div id="pageShell" class="page-shell hidden">
+          <canvas id="pdfCanvas"></canvas>
+          <canvas id="drawCanvas"></canvas>
+        </div>
+      </section>
+
+      <aside id="sidePanel" class="side">
+        <h2>本页标注</h2>
+        <p class="hint">建议读档案时每页只画最关键的几处。导出 PDF 给别人，或保存工程下次继续编辑。</p>
+        <div id="markList" class="mark-list"></div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module">
+    import * as pdfjsLib from "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.mjs";
+    import { PDFDocument, rgb } from "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/+esm";
+
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.mjs";
+
+    const els = {
+      pdfInput: document.getElementById("pdfInput"),
+      emptyPdfInput: document.getElementById("emptyPdfInput"),
+      jsonInput: document.getElementById("jsonInput"),
+      fileName: document.getElementById("fileName"),
+      pageInput: document.getElementById("pageInput"),
+      pageCount: document.getElementById("pageCount"),
+      prevPage: document.getElementById("prevPage"),
+      nextPage: document.getElementById("nextPage"),
+      underlineTool: document.getElementById("underlineTool"),
+      highlightTool: document.getElementById("highlightTool"),
+      colorInput: document.getElementById("colorInput"),
+      widthInput: document.getElementById("widthInput"),
+      zoomOut: document.getElementById("zoomOut"),
+      zoomIn: document.getElementById("zoomIn"),
+      zoomSelect: document.getElementById("zoomSelect"),
+      undoBtn: document.getElementById("undoBtn"),
+      clearPageBtn: document.getElementById("clearPageBtn"),
+      toggleSideBtn: document.getElementById("toggleSideBtn"),
+      exportJsonBtn: document.getElementById("exportJsonBtn"),
+      exportPdfBtn: document.getElementById("exportPdfBtn"),
+      workspace: document.getElementById("workspace"),
+      viewer: document.getElementById("viewer"),
+      sidePanel: document.getElementById("sidePanel"),
+      emptyState: document.getElementById("emptyState"),
+      pageShell: document.getElementById("pageShell"),
+      pdfCanvas: document.getElementById("pdfCanvas"),
+      drawCanvas: document.getElementById("drawCanvas"),
+      markList: document.getElementById("markList"),
+    };
+
+    const state = {
+      pdfDoc: null,
+      originalBytes: null,
+      fileName: "",
+      page: 1,
+      pageTotal: 0,
+      scale: 1,
+      scaleMode: "fit-page",
+      tool: "underline",
+      marks: [],
+      drawing: null,
+      renderTask: null,
+      pageSize: null,
+      dpr: Math.max(1, window.devicePixelRatio || 1),
+      resizeTimer: null,
+    };
+
+    const setEnabled = (enabled) => {
+      [
+        els.pageInput,
+        els.prevPage,
+        els.nextPage,
+        els.zoomOut,
+        els.zoomIn,
+        els.zoomSelect,
+        els.undoBtn,
+        els.clearPageBtn,
+        els.exportJsonBtn,
+        els.exportPdfBtn,
+      ].forEach((el) => {
+        el.disabled = !enabled;
+      });
+    };
+
+    const hexToRgb = (hex) => {
+      const clean = hex.replace("#", "");
+      return {
+        r: parseInt(clean.slice(0, 2), 16) / 255,
+        g: parseInt(clean.slice(2, 4), 16) / 255,
+        b: parseInt(clean.slice(4, 6), 16) / 255,
+      };
+    };
+
+    const downloadBlob = (blob, name) => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 800);
+    };
+
+    const currentPageMarks = () => state.marks.filter((mark) => mark.page === state.page);
+
+    const isMobileLayout = () => window.matchMedia("(max-width: 640px)").matches;
+
+    const isSideVisible = () => isMobileLayout()
+      ? els.workspace.classList.contains("notes-open")
+      : !els.workspace.classList.contains("notes-hidden");
+
+    const toggleSidePanel = () => {
+      if (isMobileLayout()) {
+        els.workspace.classList.toggle("notes-open");
+        els.workspace.classList.remove("notes-hidden");
+      } else {
+        els.workspace.classList.toggle("notes-hidden");
+        els.workspace.classList.remove("notes-open");
+      }
+    };
+
+    const numericZoomOptions = () => [...els.zoomSelect.options]
+      .map((option) => Number(option.value))
+      .filter((value) => Number.isFinite(value));
+
+    const fitScaleFor = (page) => {
+      const viewport = page.getViewport({ scale: 1 });
+      const viewerRect = els.viewer.getBoundingClientRect();
+      const margin = isMobileLayout() ? 16 : 48;
+      const availableWidth = Math.max(220, viewerRect.width - margin);
+      const availableHeight = Math.max(260, viewerRect.height - margin);
+      const widthScale = availableWidth / viewport.width;
+      const pageScale = Math.min(widthScale, availableHeight / viewport.height);
+      const rawScale = state.scaleMode === "fit-width" ? widthScale : pageScale;
+      return Math.max(0.18, Math.min(3, rawScale));
+    };
+
+    const setScaleMode = (value) => {
+      if (value === "fit-page" || value === "fit-width") {
+        state.scaleMode = value;
+        return;
+      }
+      state.scaleMode = "manual";
+      state.scale = Number(value);
+    };
+
+    const bumpZoom = (direction) => {
+      const options = numericZoomOptions();
+      if (direction > 0) {
+        state.scale = options.find((value) => value > state.scale + 0.01) || options[options.length - 1];
+      } else {
+        state.scale = [...options].reverse().find((value) => value < state.scale - 0.01) || options[0];
+      }
+      state.scaleMode = "manual";
+    };
+
+    const setTool = (tool) => {
+      state.tool = tool;
+      els.underlineTool.classList.toggle("active", tool === "underline");
+      els.highlightTool.classList.toggle("active", tool === "highlight");
+      if (tool === "highlight" && Number(els.widthInput.value) < 8) {
+        els.widthInput.value = "14";
+      }
+      if (tool === "underline" && Number(els.widthInput.value) > 8) {
+        els.widthInput.value = "4";
+      }
+    };
+
+    const setupCanvasSize = (canvas, width, height, retinaContext = true) => {
+      canvas.width = Math.floor(width * state.dpr);
+      canvas.height = Math.floor(height * state.dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      const ctx = canvas.getContext("2d");
+      ctx.setTransform(retinaContext ? state.dpr : 1, 0, 0, retinaContext ? state.dpr : 1, 0, 0);
+      return ctx;
+    };
+
+    const drawMark = (ctx, mark, preview = false) => {
+      const scale = state.scale;
+      const x1 = mark.x1 * scale;
+      const y1 = mark.y1 * scale;
+      const x2 = mark.x2 * scale;
+      const y2 = mark.y2 * scale;
+      const width = Math.max(1, mark.width * scale);
+
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = mark.color;
+      ctx.globalAlpha = mark.type === "highlight" ? 0.34 : 0.92;
+      ctx.lineWidth = mark.type === "highlight" ? width : Math.max(2, width);
+      if (preview) {
+        ctx.setLineDash([8, 5]);
+      }
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const redrawOverlay = () => {
+      if (!state.pageSize) return;
+      const ctx = setupCanvasSize(els.drawCanvas, state.pageSize.width, state.pageSize.height);
+      ctx.clearRect(0, 0, state.pageSize.width, state.pageSize.height);
+      currentPageMarks().forEach((mark) => drawMark(ctx, mark));
+      if (state.drawing) {
+        drawMark(ctx, state.drawing, true);
+      }
+      renderMarkList();
+    };
+
+    const renderMarkList = () => {
+      const marks = currentPageMarks();
+      els.markList.innerHTML = "";
+      if (!state.pdfDoc) {
+        els.markList.innerHTML = "<p class=\"hint\">还没有载入 PDF。</p>";
+        return;
+      }
+      if (marks.length === 0) {
+        els.markList.innerHTML = "<p class=\"hint\">本页还没有标注。</p>";
+        return;
+      }
+
+      marks.forEach((mark, index) => {
+        const item = document.createElement("div");
+        item.className = "mark-item";
+        item.innerHTML = `
+          <span class="swatch" style="background:${mark.color}"></span>
+          <span>${mark.type === "highlight" ? "高亮" : "下划线"}<small>第 ${state.page} 页，第 ${index + 1} 笔</small></span>
+          <button class="mini" type="button">删</button>
+        `;
+        item.querySelector("button").addEventListener("click", () => {
+          state.marks = state.marks.filter((entry) => entry.id !== mark.id);
+          redrawOverlay();
+          updateButtons();
+        });
+        els.markList.append(item);
+      });
+    };
+
+    const updateButtons = () => {
+      const ready = Boolean(state.pdfDoc);
+      setEnabled(ready);
+      if (!ready) return;
+      els.prevPage.disabled = state.page <= 1;
+      els.nextPage.disabled = state.page >= state.pageTotal;
+      els.undoBtn.disabled = currentPageMarks().length === 0;
+      els.clearPageBtn.disabled = currentPageMarks().length === 0;
+      els.pageInput.value = state.page;
+      els.pageInput.max = state.pageTotal;
+      els.pageCount.textContent = `/ ${state.pageTotal}`;
+      els.zoomSelect.value = state.scaleMode === "manual" ? String(state.scale) : state.scaleMode;
+      els.toggleSideBtn.classList.toggle("active", isSideVisible());
+    };
+
+    const renderPage = async () => {
+      if (!state.pdfDoc) return;
+      const page = await state.pdfDoc.getPage(state.page);
+      if (state.scaleMode !== "manual") {
+        state.scale = fitScaleFor(page);
+      }
+      const viewport = page.getViewport({ scale: state.scale });
+      state.pageSize = {
+        width: viewport.width,
+        height: viewport.height,
+        pdfWidth: viewport.width / state.scale,
+        pdfHeight: viewport.height / state.scale,
+      };
+
+      const ctx = setupCanvasSize(els.pdfCanvas, viewport.width, viewport.height, false);
+      ctx.clearRect(0, 0, viewport.width * state.dpr, viewport.height * state.dpr);
+      els.pageShell.classList.remove("hidden");
+      els.emptyState.classList.add("hidden");
+
+      if (state.renderTask) {
+        state.renderTask.cancel();
+      }
+      state.renderTask = page.render({
+        canvasContext: ctx,
+        viewport,
+        transform: [state.dpr, 0, 0, state.dpr, 0, 0],
+      });
+
+      try {
+        await state.renderTask.promise;
+      } catch (err) {
+        if (err?.name !== "RenderingCancelledException") throw err;
+      } finally {
+        state.renderTask = null;
+      }
+
+      redrawOverlay();
+      updateButtons();
+    };
+
+    const loadPdf = async (file) => {
+      if (!file) return;
+      const bytes = await file.arrayBuffer();
+      state.originalBytes = bytes.slice(0);
+      state.pdfDoc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+      state.fileName = file.name.replace(/\.pdf$/i, "");
+      state.page = 1;
+      state.pageTotal = state.pdfDoc.numPages;
+      state.scaleMode = "fit-page";
+      state.marks = [];
+      els.fileName.textContent = file.name;
+      await renderPage();
+    };
+
+    const addMarkFromPointer = (event, final = false) => {
+      const rect = els.drawCanvas.getBoundingClientRect();
+      const x = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
+      const y = Math.max(0, Math.min(rect.height, event.clientY - rect.top));
+
+      if (!state.drawing) {
+        state.drawing = {
+          id: crypto.randomUUID(),
+          page: state.page,
+          type: state.tool,
+          x1: x / state.scale,
+          y1: y / state.scale,
+          x2: x / state.scale,
+          y2: y / state.scale,
+          color: els.colorInput.value,
+          width: Number(els.widthInput.value) / state.scale,
+        };
+        return;
+      }
+
+      state.drawing.x2 = x / state.scale;
+      state.drawing.y2 = y / state.scale;
+
+      if (final) {
+        const dx = state.drawing.x2 - state.drawing.x1;
+        const dy = state.drawing.y2 - state.drawing.y1;
+        if (Math.hypot(dx, dy) > 4) {
+          state.marks.push(state.drawing);
+        }
+        state.drawing = null;
+        updateButtons();
+      }
+    };
+
+    const exportProject = () => {
+      const payload = {
+        version: 1,
+        sourcePdfName: `${state.fileName}.pdf`,
+        pageTotal: state.pageTotal,
+        marks: state.marks,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      downloadBlob(blob, `${state.fileName || "pdf"}-marks.json`);
+    };
+
+    const loadProject = async (file) => {
+      if (!state.pdfDoc) {
+        alert("请先上传对应的 PDF，再载入标注工程。");
+        return;
+      }
+      const payload = JSON.parse(await file.text());
+      if (!Array.isArray(payload.marks)) {
+        alert("这个 JSON 不是可识别的标注工程。");
+        return;
+      }
+      state.marks = payload.marks.filter((mark) => Number.isInteger(mark.page));
+      redrawOverlay();
+      updateButtons();
+    };
+
+    const exportPdf = async () => {
+      if (!state.originalBytes) return;
+      els.exportPdfBtn.disabled = true;
+      els.exportPdfBtn.textContent = "导出中...";
+
+      try {
+        const pdfDoc = await PDFDocument.load(state.originalBytes.slice(0));
+        const pages = pdfDoc.getPages();
+        for (const mark of state.marks) {
+          const page = pages[mark.page - 1];
+          if (!page) continue;
+          const { height } = page.getSize();
+          const color = hexToRgb(mark.color);
+          const thickness = mark.type === "highlight" ? Math.max(6, mark.width) : Math.max(1.2, mark.width);
+          page.drawLine({
+            start: { x: mark.x1, y: height - mark.y1 },
+            end: { x: mark.x2, y: height - mark.y2 },
+            thickness,
+            color: rgb(color.r, color.g, color.b),
+            opacity: mark.type === "highlight" ? 0.34 : 0.92,
+          });
+        }
+        const output = await pdfDoc.save();
+        downloadBlob(new Blob([output], { type: "application/pdf" }), `${state.fileName || "annotated"}-marked.pdf`);
+      } finally {
+        els.exportPdfBtn.textContent = "导出 PDF";
+        updateButtons();
+      }
+    };
+
+    els.pdfInput.addEventListener("change", (event) => loadPdf(event.target.files[0]));
+    els.emptyPdfInput.addEventListener("change", (event) => loadPdf(event.target.files[0]));
+    els.jsonInput.addEventListener("change", (event) => loadProject(event.target.files[0]));
+    els.underlineTool.addEventListener("click", () => setTool("underline"));
+    els.highlightTool.addEventListener("click", () => setTool("highlight"));
+    els.prevPage.addEventListener("click", async () => {
+      state.page = Math.max(1, state.page - 1);
+      await renderPage();
+    });
+    els.nextPage.addEventListener("click", async () => {
+      state.page = Math.min(state.pageTotal, state.page + 1);
+      await renderPage();
+    });
+    els.pageInput.addEventListener("change", async () => {
+      const next = Math.max(1, Math.min(state.pageTotal, Number(els.pageInput.value) || 1));
+      state.page = next;
+      await renderPage();
+    });
+    els.zoomSelect.addEventListener("change", async () => {
+      setScaleMode(els.zoomSelect.value);
+      await renderPage();
+    });
+    els.zoomOut.addEventListener("click", async () => {
+      bumpZoom(-1);
+      await renderPage();
+    });
+    els.zoomIn.addEventListener("click", async () => {
+      bumpZoom(1);
+      await renderPage();
+    });
+    els.toggleSideBtn.addEventListener("click", async () => {
+      toggleSidePanel();
+      updateButtons();
+      if (state.pdfDoc && state.scaleMode !== "manual") {
+        await renderPage();
+      }
+    });
+    els.undoBtn.addEventListener("click", () => {
+      const pageMarks = currentPageMarks();
+      const last = pageMarks[pageMarks.length - 1];
+      if (!last) return;
+      state.marks = state.marks.filter((mark) => mark.id !== last.id);
+      redrawOverlay();
+      updateButtons();
+    });
+    els.clearPageBtn.addEventListener("click", () => {
+      if (!confirm("清空当前页所有标注？")) return;
+      state.marks = state.marks.filter((mark) => mark.page !== state.page);
+      redrawOverlay();
+      updateButtons();
+    });
+    els.exportJsonBtn.addEventListener("click", exportProject);
+    els.exportPdfBtn.addEventListener("click", exportPdf);
+
+    els.drawCanvas.addEventListener("pointerdown", (event) => {
+      if (!state.pdfDoc) return;
+      els.drawCanvas.setPointerCapture(event.pointerId);
+      state.drawing = null;
+      addMarkFromPointer(event);
+      redrawOverlay();
+    });
+    els.drawCanvas.addEventListener("pointermove", (event) => {
+      if (!state.drawing) return;
+      addMarkFromPointer(event);
+      redrawOverlay();
+    });
+    els.drawCanvas.addEventListener("pointerup", (event) => {
+      if (!state.drawing) return;
+      addMarkFromPointer(event, true);
+      redrawOverlay();
+    });
+    els.drawCanvas.addEventListener("pointercancel", () => {
+      state.drawing = null;
+      redrawOverlay();
+    });
+
+    window.addEventListener("resize", () => {
+      state.dpr = Math.max(1, window.devicePixelRatio || 1);
+      if (!isMobileLayout()) {
+        els.workspace.classList.remove("notes-open");
+      }
+      window.clearTimeout(state.resizeTimer);
+      state.resizeTimer = window.setTimeout(() => {
+        if (state.pdfDoc && state.scaleMode !== "manual") {
+          renderPage();
+        } else {
+          redrawOverlay();
+          updateButtons();
+        }
+      }, 120);
+    });
+
+    renderMarkList();
+  </script>
+</body>
+</html>
